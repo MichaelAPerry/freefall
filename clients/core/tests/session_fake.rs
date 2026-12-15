@@ -48,6 +48,19 @@ impl Brain {
     fn idle(&mut self) -> bool {
         self.0.recv(Duration::from_millis(20)).unwrap().is_none()
     }
+    /// The next text event, if the client sent one (binary frames skipped).
+    fn try_next(&mut self) -> Option<(String, Value)> {
+        loop {
+            match self.0.recv(Duration::from_millis(20)).unwrap()? {
+                Incoming::Text(t) => {
+                    let v: Value = serde_json::from_str(&t).unwrap();
+                    return Some((v["type"].as_str().unwrap().to_string(), v["data"].clone()));
+                }
+                Incoming::Binary(_) => {}
+                Incoming::Closed => return None,
+            }
+        }
+    }
 }
 
 fn session(mode: Mode, private: bool) -> (Client<MemTransport>, Brain, FakeHandles) {
@@ -716,4 +729,73 @@ fn no_voice_or_a_failed_line_never_loses_text_or_ends_the_session() {
             assert!(calls.borrow().is_empty());
         }
     }
+}
+
+#[test]
+fn ask_keeps_confirmations_pending_until_answered_and_esc_twice_denies_them() {
+    let (mut c, mut brain, _h) = session(Mode::Drive, false);
+    c.cfg.confirm = ConfirmPolicy::Ask;
+    let request = |brain: &mut Brain, id: &str, summary: &str| {
+        brain.say(
+            "confirm.request",
+            json!({"confirm_id": id, "cmd_id": "c1", "summary": summary, "countdown_s": 30}),
+        );
+    };
+    // Asked, not answered: nothing goes back, and pump keeps running.
+    request(&mut brain, "k1", "allow this");
+    request(&mut brain, "k2", "not this");
+    c.pump(T).unwrap();
+    c.pump(T).unwrap();
+    assert_eq!(c.pending_confirm().map(|r| r.confirm_id.as_str()), Some("k1"));
+    assert!(brain.idle(), "no reply before the user answers");
+    c.answer_confirm("k1", true).unwrap();
+    assert_eq!(
+        brain.expect("confirm.reply"),
+        json!({"confirm_id": "k1", "approved": true})
+    );
+    assert_eq!(c.pending_confirm().map(|r| r.confirm_id.as_str()), Some("k2"));
+    // An answer to something no longer pending changes nothing.
+    c.answer_confirm("k1", true).unwrap();
+    // Esc twice denies what is still waiting, at once.
+    c.set_user_monitor(monitor(vec![vec![esc(1.0), esc(1.2)]]));
+    c.poll_user().unwrap();
+    assert!(c.stopped());
+    let mut replies = Vec::new();
+    while let Some((k, d)) = brain.try_next() {
+        if k == "confirm.reply" {
+            replies.push(d);
+        }
+    }
+    assert_eq!(replies, [json!({"confirm_id": "k2", "approved": false})]);
+    assert!(c.pending_confirm().is_none());
+    c.answer_confirm("k2", true).unwrap();
+    // After Esc twice a new request is denied without asking.
+    request(&mut brain, "k3", "allow this too");
+    c.pump(T).unwrap();
+    assert!(c.pending_confirm().is_none());
+    let mut replies = Vec::new();
+    while let Some((k, d)) = brain.try_next() {
+        if k == "confirm.reply" {
+            replies.push(d);
+        }
+    }
+    assert_eq!(replies, [json!({"confirm_id": "k3", "approved": false})]);
+}
+
+#[test]
+fn push_to_talk_sends_audio_frames_then_one_end() {
+    let (mut c, mut brain, _h) = session(Mode::DryRun, false);
+    c.send_audio(&[0u8; 960]).unwrap();
+    c.send_audio(&[1u8; 960]).unwrap();
+    c.end_audio().unwrap();
+    for seq in [1, 2] {
+        let (k, d) = brain.next();
+        assert_eq!((k.as_str(), &d), ("media", &json!({"kind": 2, "seq": seq})));
+    }
+    assert_eq!(brain.expect("input.audio.end"), json!({}));
+    // After Esc twice nothing more is sent.
+    c.set_user_monitor(monitor(vec![vec![esc(1.0), esc(1.2)]]));
+    c.poll_user().unwrap();
+    assert!(c.send_audio(&[0u8; 2]).is_err());
+    assert!(c.end_audio().is_err());
 }

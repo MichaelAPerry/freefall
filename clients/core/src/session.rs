@@ -72,6 +72,9 @@ pub struct Client<T: Transport> {
     /// brain messages and before every command, so takeover and Esc twice
     /// fire while a batch runs.
     monitor: Option<UserMonitor>,
+    /// `confirm.request`s waiting for the user (`ConfirmPolicy::Ask`).
+    pending_confirms: Vec<ConfirmRequest>,
+    audio_seq: u32,
     speech: Option<Box<dyn Speech>>,
     speech_pending: bool,
     active_task: Option<Value>,
@@ -103,6 +106,8 @@ impl<T: Transport> Client<T> {
             in_flight: Vec::new(),
             stopped: false,
             monitor: None,
+            pending_confirms: Vec::new(),
+            audio_seq: 0,
             speech: None,
             speech_pending: false,
             active_task: None,
@@ -381,15 +386,15 @@ impl<T: Transport> Client<T> {
                 self.send(ev::COMMAND_RESULTS, &CommandResults { results })?;
             }
             BrainEvent::ConfirmRequest(r) => {
-                let approved = self.cfg.confirm == ConfirmPolicy::Approve && !self.stopped;
-                self.log.push(format!("confirm {:?}: {}", approved, r.summary));
-                self.send(
-                    ev::CONFIRM_REPLY,
-                    &ConfirmReply {
-                        confirm_id: r.confirm_id.clone(),
-                        approved,
-                    },
-                )?;
+                // Esc twice denies everything, before anyone is asked.
+                if !self.stopped && self.cfg.confirm == ConfirmPolicy::Ask {
+                    // Asked without blocking: pump keeps reading (and the
+                    // socket's pings keep being answered) while the user thinks.
+                    self.pending_confirms.push(r.clone());
+                } else {
+                    let approved = !self.stopped && self.cfg.confirm == ConfirmPolicy::Approve;
+                    self.reply_confirm(&r.confirm_id, &r.summary, approved)?;
+                }
             }
             BrainEvent::AxQuery(q) => {
                 // Only the bound target's elements; without one, nothing (no other app is read).
@@ -536,6 +541,55 @@ impl<T: Transport> Client<T> {
         self.monitor = Some(monitor);
     }
 
+    /// The oldest confirmation waiting for the user (`ConfirmPolicy::Ask`).
+    /// Answer it within its `countdown_s`: the brain treats a late or
+    /// missing answer as a denial.
+    pub fn pending_confirm(&self) -> Option<&ConfirmRequest> {
+        self.pending_confirms.first()
+    }
+
+    /// The user's answer to a pending confirmation. After Esc twice every
+    /// answer is a denial. An id that is not pending (already answered,
+    /// denied by Esc) is ignored.
+    pub fn answer_confirm(&mut self, confirm_id: &str, approved: bool) -> Result<(), String> {
+        let Some(i) = self.pending_confirms.iter().position(|r| r.confirm_id == confirm_id) else {
+            return Ok(());
+        };
+        let r = self.pending_confirms.remove(i);
+        let approved = approved && !self.stopped;
+        self.reply_confirm(&r.confirm_id, &r.summary, approved)
+    }
+
+    fn reply_confirm(&mut self, confirm_id: &str, summary: &str, approved: bool) -> Result<(), String> {
+        self.log.push(format!("confirm {approved:?}: {summary}"));
+        self.send(
+            ev::CONFIRM_REPLY,
+            &ConfirmReply {
+                confirm_id: confirm_id.to_string(),
+                approved,
+            },
+        )
+    }
+
+    /// One chunk of push-to-talk audio: PCM16, 24 kHz, mono, little endian.
+    pub fn send_audio(&mut self, pcm: &[u8]) -> Result<(), String> {
+        if self.stopped {
+            return Err("stopped by the user".into());
+        }
+        self.audio_seq = self.audio_seq.wrapping_add(1);
+        let frame = media::encode(MediaKind::AudioIn, self.now(), self.audio_seq, pcm);
+        self.t.send_binary(frame)
+    }
+
+    /// Push to talk released: the brain transcribes what was sent since the
+    /// last end and handles it like typed text.
+    pub fn end_audio(&mut self) -> Result<(), String> {
+        if self.stopped {
+            return Err("stopped by the user".into());
+        }
+        self.send(ev::INPUT_AUDIO_END, &json!({}))
+    }
+
     /// Feed everything the user did since the last poll to the session.
     /// Returns the strongest decision (KillAll over Interrupt over Ignore).
     pub fn poll_user(&mut self) -> Result<Decision, String> {
@@ -643,6 +697,9 @@ impl<T: Transport> Client<T> {
             Decision::Interrupt => NackScope::UserInput,
             Decision::KillAll => {
                 self.stopped = true;
+                for r in std::mem::take(&mut self.pending_confirms) {
+                    self.reply_confirm(&r.confirm_id, &r.summary, false)?;
+                }
                 NackScope::Escape
             }
         };
