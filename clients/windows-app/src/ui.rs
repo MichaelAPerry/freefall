@@ -266,12 +266,17 @@ unsafe fn run_app() {
             )
             .unwrap_or_default()
         };
+        // Screen readers name an unlabeled edit or combo box after the label
+        // created just before it: hidden labels, as the bar shows none.
+        let label = |text| child(w!("STATIC"), text, WINDOW_STYLE(0), -1);
+        let mode_label = label(w!("Mode"));
         let mode = child(
             w!("COMBOBOX"),
             PCWSTR::null(),
             WINDOW_STYLE((CBS_DROPDOWNLIST as u32) | WS_TABSTOP.0 | WS_VSCROLL.0),
             ID_MODE,
         );
+        let edit_label = label(w!("Request"));
         let edit = child(
             w!("EDIT"),
             PCWSTR::null(),
@@ -298,6 +303,8 @@ unsafe fn run_app() {
             WINDOW_STYLE(0x000C | 0x0080 | 0x4000),
             ID_STATUS,
         );
+        show(mode_label, false);
+        show(edit_label, false);
         show(allow, false);
         show(deny, false);
         enable(stop, false);

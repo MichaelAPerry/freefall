@@ -85,6 +85,7 @@ On Windows 11 Pro 26200 with the brain in WSL, against Notepad:
 | Voice: request to text to task | `examples/send_wav.rs`, a 2.6 s spoken WAV, Parakeet | task "Type hello world in notepad" |
 | Action ring | demo model, dry run, screenshots | ring at the planned point, gone after 1 s |
 | Switching the model | Model menu command | brain restarted with the new provider; old one exited |
+| Screen readers | native UI Automation (CUIAutomation) | Mode, Request, Talk, Stop, Hide named; Stop disabled when idle |
 | Unit tests | `cargo test -p freefall-app` | 10 pass |
 
 Not yet tested here: the cloud-provider consent answered by a person,
