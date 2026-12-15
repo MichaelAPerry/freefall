@@ -77,10 +77,11 @@ On Windows 11 Pro 26200 with the brain in WSL, against Notepad:
 | A typed request, dry run | scripted model | "Done: open the calculator" |
 | Confirmation: Deny after 48 s | scripted model | session kept; task not done |
 | Confirmation: Allow | scripted model | task done |
+| Voice: request to text to task | `examples/send_wav.rs`, a 2.6 s spoken WAV, Parakeet | task "Type hello world in notepad" |
 | Unit tests | `cargo test -p freefall-app` | 8 pass |
 
 Not yet tested here: the cloud-provider consent answered by a person,
-a real Codex request through the app, push-to-talk on a real microphone,
+a real Codex request through the app, the microphone itself (WASAPI),
 spoken replies, drive mode with takeover through the app.
 
 Known limit (the Windows client, not the app): in background mode a key
