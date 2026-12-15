@@ -117,6 +117,19 @@ fn class_name(h: HWND) -> String {
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
 
+/// Every visible child window of `h` as (class, hwnd), in Z order.
+pub fn visible_children(h: HWND) -> Vec<(String, isize)> {
+    let mut children: Vec<HWND> = Vec::new();
+    // SAFETY: the callback only pushes into `children`, which outlives the call.
+    let _ = unsafe { EnumChildWindows(Some(h), Some(collect), LPARAM(&mut children as *mut Vec<HWND> as isize)) };
+    children
+        .into_iter()
+        // SAFETY: a plain query; a stale handle is just not visible.
+        .filter(|c| unsafe { IsWindowVisible(*c) }.as_bool())
+        .map(|c| (class_name(c), c.0 as isize))
+        .collect()
+}
+
 /// A Store app frame's child windows as (class, pid, hwnd); empty for any
 /// other window (only the frame is ever re-attributed, see winlist::owner).
 fn hosted(h: HWND, class: &str) -> Vec<(String, u32, isize)> {

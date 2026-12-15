@@ -68,7 +68,14 @@ fn focus_window(target: TargetBinding) -> Result<HWND, String> {
         } else {
             [0; 3]
         };
-        let h = probe::hwnd(winlist::first_window(&candidates, top.0 as isize));
+        // No focus reported (the app is in the background): its one text
+        // edit, else the topmost window.
+        let fallback = if candidates.iter().all(|h| *h == 0) {
+            winlist::edit_child(&probe::visible_children(top)).unwrap_or(top.0 as isize)
+        } else {
+            top.0 as isize
+        };
+        let h = probe::hwnd(winlist::first_window(&candidates, fallback));
         if !owned_by(h, target) {
             return Err("off_target_window".into());
         }

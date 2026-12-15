@@ -84,7 +84,5 @@ Not yet tested here: the cloud-provider consent answered by a person,
 a real Codex request through the app, the microphone itself (WASAPI),
 spoken replies, drive mode with takeover through the app.
 
-Known limit (the Windows client, not the app): in background mode a key
-press such as Return is posted to the target's focus window, and
-Windows 11 Notepad's editor ignores posted keys. Typing text works there
-through UI Automation.
+Background key presses reach Windows 11 Notepad (its `RichEditD2DPT` editor) since
+`winlist::edit_child`: tested with an allowed `press return`.

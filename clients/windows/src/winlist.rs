@@ -128,6 +128,23 @@ pub fn first_window(candidates: &[isize], fallback: isize) -> isize {
     candidates.iter().copied().find(|h| *h != 0).unwrap_or(fallback)
 }
 
+/// When a background app's thread reports no focus window, keys posted to
+/// its top-level window are often dropped (Windows 11 Notepad keeps its
+/// text in a `RichEditD2DPT` child). The one visible text-edit child, if
+/// there is exactly one; with none or several there is no safe choice.
+pub fn edit_child(children: &[(String, isize)]) -> Option<isize> {
+    let is_edit = |class: &str| {
+        class.eq_ignore_ascii_case("Edit")
+            || class.to_ascii_lowercase().starts_with("richedit")
+            || class.eq_ignore_ascii_case("Scintilla")
+    };
+    let mut edits = children.iter().filter(|(c, _)| is_edit(c));
+    match (edits.next(), edits.next()) {
+        (Some((_, h)), None) => Some(*h),
+        _ => None,
+    }
+}
+
 /// `--private NAME`: the executable's file stem, case-insensitive
 /// (`notepad`, `Notepad.exe` and a full path all match notepad.exe).
 pub fn exe_matches(image_path: &str, name: &str) -> bool {
@@ -316,6 +333,31 @@ mod tests {
         );
         assert_eq!(first_window(&[0, 0, 9], 1), 9);
         assert_eq!(first_window(&[0, 0, 0], 1), 1, "the topmost window last");
+    }
+
+    #[test]
+    fn edit_child_is_the_only_text_edit_or_none() {
+        let kids = |v: &[(&str, isize)]| v.iter().map(|(c, h)| (c.to_string(), *h)).collect::<Vec<_>>();
+        // Windows 11 Notepad.
+        let notepad = kids(&[
+            ("Microsoft.UI.Content.DesktopChildSiteBridge", 1),
+            ("InputSiteWindowClass", 2),
+            ("NotepadTextBox", 3),
+            ("RichEditD2DPT", 4),
+        ]);
+        assert_eq!(edit_child(&notepad), Some(4));
+        assert_eq!(edit_child(&kids(&[("Edit", 5)])), Some(5));
+        assert_eq!(
+            edit_child(&kids(&[("Scintilla", 6), ("msctls_statusbar32", 7)])),
+            Some(6)
+        );
+        assert_eq!(
+            edit_child(&kids(&[("Edit", 8), ("RICHEDIT50W", 9)])),
+            None,
+            "two edits: no guess"
+        );
+        assert_eq!(edit_child(&kids(&[("Button", 10)])), None);
+        assert_eq!(edit_child(&[]), None);
     }
 
     #[test]
