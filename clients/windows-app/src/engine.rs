@@ -45,6 +45,13 @@ pub enum FromEngine {
     ConfirmDone,
     /// The session is connected (true) or not.
     Connected(bool),
+    /// Freefall is about to act (or, in dry run, would act) at this global
+    /// point: the line, e.g. `click 640 360`.
+    Action {
+        x: f64,
+        y: f64,
+        line: String,
+    },
 }
 
 pub type Notify = std::sync::Arc<dyn Fn(FromEngine) + Send + Sync>;
@@ -270,6 +277,16 @@ impl Engine {
         };
         let mut c = Client::new(cfg, t, backends).with_speech(freefall_windows::speech::system());
         cfg_ask(&mut c);
+        let tell = notify.clone();
+        c.set_action_observer(Box::new(move |line, point| {
+            if let Some((x, y)) = point {
+                tell(FromEngine::Action {
+                    x,
+                    y,
+                    line: line.to_string(),
+                });
+            }
+        }));
         let monitor = self.monitor.clone();
         c.set_user_monitor(Box::new(move || monitor.drain()));
         if let Err(e) = c.start(Duration::from_secs(10)) {

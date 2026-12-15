@@ -9,6 +9,7 @@ mod brain;
 #[cfg(windows)]
 mod engine;
 mod icon;
+mod mark;
 mod settings;
 #[cfg(windows)]
 mod ui;

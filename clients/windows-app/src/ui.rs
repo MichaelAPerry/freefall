@@ -50,6 +50,9 @@ const HK_TALK: i32 = 1;
 const HK_BAR: i32 = 2;
 const TIMER_TALK: usize = 1;
 const TIMER_CONFIRM: usize = 2;
+const TIMER_MARK: usize = 3;
+
+const MARK_CLASS: PCWSTR = w!("FreefallMark");
 
 const CLASS: PCWSTR = w!("FreefallBar");
 
@@ -63,6 +66,8 @@ struct App {
     deny: HWND,
     hide: HWND,
     status: HWND,
+    /// The click-through ring that marks where Freefall acts.
+    mark: HWND,
     font: HFONT,
     settings: Settings,
     to_engine: Sender<ToEngine>,
@@ -319,6 +324,32 @@ unsafe fn run_app() {
             size_of_val(&round) as u32,
         );
 
+        let mark_class = WNDCLASSW {
+            lpfnWndProc: Some(mark_proc),
+            hInstance: hinst,
+            lpszClassName: MARK_CLASS,
+            ..Default::default()
+        };
+        RegisterClassW(&mark_class);
+        let mark = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            MARK_CLASS,
+            PCWSTR::null(),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            None,
+            None,
+            Some(hinst),
+            None,
+        )
+        .unwrap_or_default();
+        if std::env::var_os("FREEFALL_APP_SHOW_IN_CAPTURE").is_none() {
+            let _ = SetWindowDisplayAffinity(mark, WDA_EXCLUDEFROMCAPTURE);
+        }
+
         let settings = load_settings();
         let app = App {
             hwnd,
@@ -330,6 +361,7 @@ unsafe fn run_app() {
             deny,
             hide,
             status,
+            mark,
             font: HFONT::default(),
             settings,
             to_engine: to_tx,
@@ -667,6 +699,12 @@ fn engine_events(a: &mut App) {
                 a.confirm = Some((id, summary, Instant::now() + std::time::Duration::from_secs(seconds)));
                 confirm_show(a, true);
             }
+            FromEngine::Action { x, y, line } => {
+                show_mark(a, x, y);
+                if a.confirm.is_none() {
+                    set_text(a.status, &line);
+                }
+            }
             FromEngine::ConfirmDone => {
                 if a.confirm.take().is_some() {
                     confirm_show(a, false);
@@ -674,6 +712,74 @@ fn engine_events(a: &mut App) {
                 }
             }
         }
+    }
+}
+
+/// Flash the ring centred on a global point (physical pixels: the process is
+/// per-monitor DPI aware) for about a second.
+fn show_mark(a: &App, x: f64, y: f64) {
+    // SAFETY: a DIB section of size*size pixels filled from `ring`, selected
+    // into a memory DC for UpdateLayeredWindow, then freed.
+    unsafe {
+        let dpi = GetDpiForWindow(a.hwnd).max(96) as i32;
+        let size = 44 * dpi / 96;
+        let px = crate::mark::ring(size as usize);
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(Some(screen));
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: size,
+                biHeight: -size,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        if let Ok(bmp) = CreateDIBSection(Some(mem), &info, DIB_RGB_COLORS, &mut bits, None, 0) {
+            std::ptr::copy_nonoverlapping(px.as_ptr() as *const u8, bits as *mut u8, px.len() * 4);
+            let old = SelectObject(mem, bmp.into());
+            let at = POINT {
+                x: x.round() as i32 - size / 2,
+                y: y.round() as i32 - size / 2,
+            };
+            let dim = SIZE { cx: size, cy: size };
+            let blend = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: 255,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+            };
+            let _ = UpdateLayeredWindow(
+                a.mark,
+                Some(screen),
+                Some(&at),
+                Some(&dim),
+                Some(mem),
+                Some(&POINT::default()),
+                COLORREF(0),
+                Some(&blend),
+                ULW_ALPHA,
+            );
+            let _ = SetWindowPos(
+                a.mark,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+            let _ = ShowWindow(a.mark, SW_SHOWNOACTIVATE);
+            let _ = SetTimer(Some(a.hwnd), TIMER_MARK, 1000, None);
+            SelectObject(mem, old);
+            let _ = DeleteObject(bmp.into());
+        }
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
     }
 }
 
@@ -835,6 +941,11 @@ fn show_bar(hwnd: HWND) {
     }
 }
 
+extern "system" fn mark_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // SAFETY: the default procedure for our own ring window.
+    unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+}
+
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // SAFETY: the window procedure of our own window class.
     unsafe {
@@ -881,6 +992,10 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                     TIMER_TALK if GetAsyncKeyState(VK_SPACE.0 as i32) >= 0 => {
                         let _ = KillTimer(Some(hwnd), TIMER_TALK);
                         with(talk_end);
+                    }
+                    TIMER_MARK => {
+                        let _ = KillTimer(Some(hwnd), TIMER_MARK);
+                        with(|a| show(a.mark, false));
                     }
                     TIMER_CONFIRM => {
                         with(|a| confirm_tick(a));

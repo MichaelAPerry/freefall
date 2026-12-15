@@ -25,6 +25,9 @@ target/release/freefall-app.exe
   Decline and it connects to nothing. Local models are not asked about.
   Drive mode (your mouse and keyboard) has its own question, asked when
   you first choose it; until then, drive runs as background.
+- **Where it acts.** A blue ring flashes for a second where Freefall is
+  about to click (in dry run, where it would have). It lets clicks
+  through and is left out of screen capture.
 - **Confirmations.** When the brain asks before a step (sending,
   deleting, buying, a risky key), the bar shows the step with Allow and
   Deny and counts down; no answer in time is a denial. The session keeps
@@ -78,7 +81,8 @@ On Windows 11 Pro 26200 with the brain in WSL, against Notepad:
 | Confirmation: Deny after 48 s | scripted model | session kept; task not done |
 | Confirmation: Allow | scripted model | task done |
 | Voice: request to text to task | `examples/send_wav.rs`, a 2.6 s spoken WAV, Parakeet | task "Type hello world in notepad" |
-| Unit tests | `cargo test -p freefall-app` | 8 pass |
+| Action ring | demo model, dry run, screenshots | ring at the planned point, gone after 1 s |
+| Unit tests | `cargo test -p freefall-app` | 9 pass |
 
 Not yet tested here: the cloud-provider consent answered by a person,
 a real Codex request through the app, the microphone itself (WASAPI),
