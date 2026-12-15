@@ -81,6 +81,7 @@ pub fn run(rx: Receiver<ToEngine>, answers: Answers, notify: Notify) {
         answers,
         asking: None,
         tasks: Default::default(),
+        said: None,
         settings: None,
         brain: None,
         brain_cfg: None,
@@ -109,6 +110,9 @@ struct Engine {
     asking: Option<(String, Instant)>,
     /// The latest state of each task the brain reported, by task id.
     tasks: std::collections::HashMap<String, String>,
+    /// What the brain last said during the current request: a question or
+    /// an answer is shown in place of a bare "Done".
+    said: Option<String>,
     settings: Option<Settings>,
     brain: Option<BrainProcess>,
     /// The settings the running brain was started with.
@@ -169,15 +173,21 @@ impl Engine {
                 self.close("Not sharing anything.");
                 self.brain = None;
             }
-            ToEngine::Task(text) => self.with_client(|c| {
-                c.capture_once()?;
-                c.send_text(&text)
-            }),
+            ToEngine::Task(text) => {
+                self.said = None;
+                self.with_client(|c| {
+                    c.capture_once()?;
+                    c.send_text(&text)
+                })
+            }
             ToEngine::Audio(pcm) => self.with_client(|c| c.send_audio(&pcm)),
-            ToEngine::AudioEnd => self.with_client(|c| {
-                c.capture_once()?;
-                c.end_audio()
-            }),
+            ToEngine::AudioEnd => {
+                self.said = None;
+                self.with_client(|c| {
+                    c.capture_once()?;
+                    c.end_audio()
+                })
+            }
             ToEngine::Stop => {
                 if self.client.is_some() {
                     self.close("Stopped.");
@@ -416,12 +426,21 @@ impl Engine {
         // The brain republishes every task on each change: a task counts as
         // finished when its own state turns done or stopped, and the session
         // is idle when no task is still queued or active.
+        if let Some(BrainEvent::Say(say)) = &event {
+            self.said = Some(say.text.clone());
+            line = Some(say.text.clone());
+        }
         let mut finished = None;
         if let Some(BrainEvent::TaskUpdated(t)) = &event {
             let before = self.tasks.insert(t.task_id.to_string(), t.state.clone());
             if before.as_deref() != Some(t.state.as_str()) {
                 match t.state.as_str() {
-                    "done" => finished = Some(format!("Done: {}", t.title)),
+                    "done" => {
+                        finished = Some(match self.said.take() {
+                            Some(said) => said,
+                            None => format!("Done: {}", t.title),
+                        })
+                    }
                     "stopped" => finished = Some(format!("Not done: {}", t.title)),
                     _ => {}
                 }
