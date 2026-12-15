@@ -21,9 +21,12 @@
 //! (checked from a Mac with `make check-windows`).
 
 pub mod background;
+#[cfg(windows)]
+mod escape;
 pub mod frame;
 pub mod hooks;
 pub mod keys;
+mod speech;
 pub mod uia;
 pub mod winlist;
 
@@ -64,7 +67,21 @@ pub fn main() -> i32 {
     let print = |line: String| println!("{line}");
     let result = if a.fake {
         let backends = fakes::backends(a.private.as_ref().map(|_| FAKE_TARGET)).0;
-        runner::run_with_output(CLIENT_NAME, &a, backends, RunHooks::fake(), print)
+        // Fake runs never start the system monitor.
+        #[cfg(windows)]
+        let mut escape = escape::Escape::default();
+        runner::run_with_speech(
+            CLIENT_NAME,
+            &a,
+            backends,
+            RunHooks::fake(),
+            speech::system,
+            #[cfg(windows)]
+            |playing| escape.poll(playing),
+            #[cfg(not(windows))]
+            |_| 0,
+            print,
+        )
     } else {
         eprintln!("{}", disclosure(&a));
         real(&a, print)
@@ -84,7 +101,9 @@ fn real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
         // The session owns the monitor; the hooks come off when it ends.
         user_events: Box::new(move || monitor.drain()),
     };
-    runner::run_with_output(CLIENT_NAME, a, backends, hooks, output)
+    // The system monitor already supplies Escape. Polling the console
+    // too could count a single press twice.
+    runner::run_with_speech(CLIENT_NAME, a, backends, hooks, speech::system, |_| 0, output)
 }
 
 #[cfg(not(windows))]

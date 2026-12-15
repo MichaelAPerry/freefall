@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::backend::{AxAction, Backends};
+use crate::backend::{AxAction, Backends, Speech};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
 use crate::plan::{self, Mapping};
@@ -72,6 +72,10 @@ pub struct Client<T: Transport> {
     /// brain messages and before every command, so takeover and Esc twice
     /// fire while a batch runs.
     monitor: Option<UserMonitor>,
+    speech: Option<Box<dyn Speech>>,
+    speech_pending: bool,
+    active_task: Option<Value>,
+    task_stopped: bool,
     /// Local-only notes (never sent to the brain or a model).
     pub log: Vec<String>,
     pub said: Vec<String>,
@@ -99,11 +103,22 @@ impl<T: Transport> Client<T> {
             in_flight: Vec::new(),
             stopped: false,
             monitor: None,
+            speech: None,
+            speech_pending: false,
+            active_task: None,
+            task_stopped: false,
             log: Vec::new(),
             said: Vec::new(),
             labels: Vec::new(),
             results: Vec::new(),
         }
+    }
+
+    /// Attach optional local output without requiring capture or input backends
+    /// to provide a voice.
+    pub fn with_speech(mut self, speech: Option<Box<dyn Speech>>) -> Self {
+        self.speech = speech;
+        self
     }
 
     pub fn now(&self) -> f64 {
@@ -164,7 +179,32 @@ impl<T: Transport> Client<T> {
     }
 
     pub fn send_text(&mut self, text: &str) -> Result<(), String> {
+        self.stop_speech();
+        self.active_task = None;
+        self.task_stopped = false;
         self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))
+    }
+
+    fn stop_speech(&mut self) {
+        if self.speech_pending
+            && let Some(voice) = &mut self.speech
+        {
+            voice.stop();
+            self.speech_pending = false;
+        }
+    }
+
+    pub(crate) fn speaking(&mut self) -> bool {
+        self.speech_pending = self.speech_pending && self.speech.as_ref().is_some_and(|v| v.speaking());
+        self.speech_pending
+    }
+
+    pub(crate) fn current_task(&self, t: &TaskUpdated, request: Option<&str>) -> bool {
+        // An instant command can fail before the first active update.
+        match &self.active_task {
+            Some(id) => id == &t.task_id,
+            None => request == Some(t.title.as_str()),
+        }
     }
 
     /// Capture and send one frame if the scope allows it, then the target's
@@ -263,21 +303,58 @@ impl<T: Transport> Client<T> {
 
     /// Receive and handle at most one message.
     pub fn pump(&mut self, timeout: Duration) -> Result<Option<BrainEvent>, String> {
-        let text = match self.t.recv(timeout)? {
-            None | Some(Incoming::Binary(_)) => return Ok(None), // agent voice: not in this skeleton
-            Some(Incoming::Closed) => return Err("brain closed the session".into()),
-            Some(Incoming::Text(t)) => t,
+        let event = self.receive(timeout)?;
+        if let Some(event) = &event {
+            self.handle(event)?;
+        }
+        Ok(event)
+    }
+
+    /// The one-shot CLI is done acting. Keep listening for cancellation or
+    /// disconnect while the last line plays, without handling more commands.
+    pub(crate) fn poll_speech(&mut self, timeout: Duration) -> Result<(), String> {
+        if let Some(event @ BrainEvent::TaskUpdated(_)) = self.receive(timeout)? {
+            self.handle(&event)?;
+        }
+        Ok(())
+    }
+
+    fn receive(&mut self, timeout: Duration) -> Result<Option<BrainEvent>, String> {
+        let text = match self.t.recv(timeout) {
+            Ok(None | Some(Incoming::Binary(_))) => return Ok(None),
+            Ok(Some(Incoming::Closed)) => {
+                self.stop_speech();
+                return Err("brain closed the session".into());
+            }
+            Err(e) => {
+                self.stop_speech();
+                return Err(e);
+            }
+            Ok(Some(Incoming::Text(t))) => t,
         };
-        let event = BrainEvent::parse(&text)?;
-        self.handle(&event)?;
-        Ok(Some(event))
+        BrainEvent::parse(&text).map(Some)
     }
 
     fn handle(&mut self, event: &BrainEvent) -> Result<(), String> {
         match event {
             BrainEvent::SessionCreated(c) => self.session = Some(c.session.clone()),
             BrainEvent::Label(l) => self.labels.push(l.label.clone()),
-            BrainEvent::Say(s) => self.said.push(s.text.clone()),
+            BrainEvent::Say(s) => {
+                // The same line also arrives in computer.commands for acknowledgement.
+                self.said.push(s.text.clone());
+                let text = s.text.trim();
+                if !self.stopped
+                    && !self.task_stopped
+                    && !text.is_empty()
+                    && let Some(voice) = &mut self.speech
+                {
+                    if voice.speak(text).is_ok() {
+                        self.speech_pending = true;
+                    } else {
+                        self.log.push("speech unavailable".into());
+                    }
+                }
+            }
             BrainEvent::Error(e) => self.log.push(format!("brain error {}: {}", e.code, e.message)),
             BrainEvent::Commands(c) => {
                 let mut results: Vec<CommandResult> = Vec::new();
@@ -336,6 +413,21 @@ impl<T: Transport> Client<T> {
                         frame,
                     },
                 )?;
+            }
+            // The brain republishes the whole task list, including old stops.
+            BrainEvent::TaskUpdated(t) if t.state == "active" => {
+                if self.active_task.is_some() && !self.current_task(t, None) {
+                    self.stop_speech();
+                }
+                self.active_task = Some(t.task_id.clone());
+                self.task_stopped = false;
+            }
+            BrainEvent::TaskUpdated(t)
+                if t.state == "stopped"
+                    && (self.current_task(t, None) || (self.active_task.is_none() && self.speech_pending)) =>
+            {
+                self.task_stopped = true;
+                self.stop_speech();
             }
             BrainEvent::TaskUpdated(_) | BrainEvent::Other(_) => {}
         }
@@ -554,6 +646,7 @@ impl<T: Transport> Client<T> {
                 NackScope::Escape
             }
         };
+        self.stop_speech();
         let released = self.release_input();
         let nack = InputNack {
             scope,
@@ -586,5 +679,6 @@ impl<T: Transport> Client<T> {
 impl<T: Transport> Drop for Client<T> {
     fn drop(&mut self) {
         let _ = self.release_input();
+        self.stop_speech();
     }
 }
