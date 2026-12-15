@@ -23,7 +23,7 @@ use windows::core::{PCWSTR, w};
 
 use crate::audio::{self, Recorder};
 use crate::engine::{self, FromEngine, ToEngine};
-use crate::settings::{self, MODES, Settings};
+use crate::settings::{self, MODELS, MODES, Settings};
 
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_ENGINE: u32 = WM_APP + 2;
@@ -44,6 +44,7 @@ const MENU_FULL: usize = 220;
 const MENU_APP: usize = 230; // + index into the app list
 const MENU_DRIVE: usize = 280;
 const MENU_SHARE: usize = 281;
+const MENU_MODEL: usize = 290; // + index into MODELS
 const MENU_QUIT: usize = 299;
 
 const HK_TALK: i32 = 1;
@@ -824,6 +825,11 @@ fn tray_menu(hwnd: HWND) {
             item(modes, MENU_MODE + i, label, settings.mode == *m);
         }
         let _ = AppendMenuW(menu, MF_POPUP, modes.0 as usize, w!("Mode"));
+        let models = CreatePopupMenu().unwrap_or_default();
+        for (i, (p, label)) in MODELS.iter().enumerate() {
+            item(models, MENU_MODEL + i, label, settings.brain.provider == *p);
+        }
+        let _ = AppendMenuW(menu, MF_POPUP, models.0 as usize, w!("Model"));
         let share = CreatePopupMenu().unwrap_or_default();
         item(share, MENU_FULL, "Whole screen", settings.private_app.is_none());
         let _ = AppendMenuW(share, MF_SEPARATOR, 0, PCWSTR::null());
@@ -899,6 +905,17 @@ fn menu_command(hwnd: HWND, id: usize) {
             });
         }
         i if (MENU_MODE..MENU_MODE + MODES.len()).contains(&i) => choose_mode(hwnd, MODES[i - MENU_MODE].0),
+        i if (MENU_MODEL..MENU_MODEL + MODELS.len()).contains(&i) => {
+            let sharing = with(|a| {
+                a.settings.brain.provider = MODELS[i - MENU_MODEL].0.to_string();
+                save_settings(&a.settings);
+                a.sharing
+            });
+            // A cloud model is disclosed first; start_sharing asks if needed.
+            if sharing == Some(true) {
+                start_sharing(hwnd);
+            }
+        }
         i if (MENU_APP..MENU_DRIVE).contains(&i) => {
             with(|a| {
                 if let Some(app) = a.apps.get(i - MENU_APP).cloned() {
@@ -1034,6 +1051,8 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                     ID_HIDE => {
                         let _ = ShowWindow(hwnd, SW_HIDE);
                     }
+                    // Tray menu commands, also when posted (accelerators, tests).
+                    i if i as usize >= MENU_SHOW && code == 0 => menu_command(hwnd, i as usize),
                     ID_MODE if code == CBN_SELCHANGE => {
                         let i = with(|a| SendMessageW(a.mode, CB_GETCURSEL, None, None).0).unwrap_or(0);
                         if let Some((m, _)) = MODES.get(i.max(0) as usize) {

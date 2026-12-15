@@ -83,6 +83,7 @@ pub fn run(rx: Receiver<ToEngine>, answers: Answers, notify: Notify) {
         tasks: Default::default(),
         settings: None,
         brain: None,
+        brain_cfg: None,
         client: None,
         want: false,
         retry_at: Instant::now(),
@@ -110,6 +111,8 @@ struct Engine {
     tasks: std::collections::HashMap<String, String>,
     settings: Option<Settings>,
     brain: Option<BrainProcess>,
+    /// The settings the running brain was started with.
+    brain_cfg: Option<settings::Brain>,
     client: Option<Client<WsTransport>>,
     /// The user wants a session (consent given, not disconnected).
     want: bool,
@@ -231,10 +234,31 @@ impl Engine {
         let Some(s) = self.settings.clone() else { return };
         self.retry_at = Instant::now() + Duration::from_secs(5);
         let notify = self.notify.clone();
+        // Another model or port: restart the brain this app started.
+        if self.brain.is_some() && self.brain_cfg.as_ref() != Some(&s.brain) {
+            let ours = self.brain.as_ref().is_some_and(BrainProcess::started_here);
+            if ours {
+                notify(FromEngine::Status("Restarting the brain for the new model…".into()));
+                self.brain = None;
+                if !brain::wait_free(s.brain.port, Duration::from_secs(10)) {
+                    notify(FromEngine::Status("The old brain did not stop.".into()));
+                    return;
+                }
+            } else {
+                notify(FromEngine::Status(format!(
+                    "A brain you started is on port {}: restart it with --provider {} to change the model.",
+                    s.brain.port, s.brain.provider
+                )));
+                self.brain_cfg = Some(s.brain.clone());
+            }
+        }
         if self.brain.is_none() || !brain::listening(s.brain.port) {
             notify(FromEngine::Status("Starting the brain…".into()));
             match brain::ensure(&s.brain, Duration::from_secs(60)) {
-                Ok(b) => self.brain = Some(b),
+                Ok(b) => {
+                    self.brain = Some(b);
+                    self.brain_cfg = Some(s.brain.clone());
+                }
                 Err(e) => {
                     notify(FromEngine::Status(e));
                     return;

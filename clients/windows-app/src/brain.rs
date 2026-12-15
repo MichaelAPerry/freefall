@@ -50,6 +50,25 @@ pub fn wsl_script(b: &Brain) -> String {
 }
 
 /// A brain that is listening, started in WSL if needed. Waits up to `wait`.
+impl BrainProcess {
+    /// This app started the brain (and so may restart it).
+    pub fn started_here(&self) -> bool {
+        self.child.is_some()
+    }
+}
+
+/// Wait up to `wait` for nothing to listen on `port`.
+pub fn wait_free(port: u16, wait: Duration) -> bool {
+    let deadline = Instant::now() + wait;
+    while listening(port) {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    true
+}
+
 pub fn ensure(b: &Brain, wait: Duration) -> Result<BrainProcess, String> {
     if listening(b.port) {
         return Ok(BrainProcess { child: None });

@@ -17,7 +17,9 @@ target/release/freefall-app.exe
   Its second line says what Freefall is doing. It stays on top, can be
   dragged anywhere, and is left out of screen capture, so the model never
   sees it. Ctrl+Alt+F brings it back; clicking the tray icon shows or hides it.
-- **The tray menu.** Show the bar; Mode; What Freefall sees (the whole
+- **The tray menu.** Show the bar; Mode; Model (your ChatGPT plan
+  through Codex, Qwen3-VL 8B on this computer through Ollama, or the
+  scripted demo; switching restarts the brain the app started); What Freefall sees (the whole
   screen, or only one running app); Allow drive mode; Start or Stop
   sharing; Quit.
 - **Consent.** Before anything is sent to a model provider in the cloud,
@@ -82,7 +84,8 @@ On Windows 11 Pro 26200 with the brain in WSL, against Notepad:
 | Confirmation: Allow | scripted model | task done |
 | Voice: request to text to task | `examples/send_wav.rs`, a 2.6 s spoken WAV, Parakeet | task "Type hello world in notepad" |
 | Action ring | demo model, dry run, screenshots | ring at the planned point, gone after 1 s |
-| Unit tests | `cargo test -p freefall-app` | 9 pass |
+| Switching the model | Model menu command | brain restarted with the new provider; old one exited |
+| Unit tests | `cargo test -p freefall-app` | 10 pass |
 
 Not yet tested here: the cloud-provider consent answered by a person,
 a real Codex request through the app, the microphone itself (WASAPI),

@@ -115,6 +115,13 @@ pub fn company(provider: &str) -> Option<&'static str> {
     }
 }
 
+/// The planners the tray offers. Others can be set in app.json.
+pub const MODELS: [(&str, &str); 3] = [
+    ("chatgpt:", "ChatGPT plan (Codex in WSL)"),
+    ("ollama:qwen3-vl:8b", "On this computer: Qwen3-VL 8B (Ollama)"),
+    ("fake:demo", "Demo (scripted, plans only)"),
+];
+
 pub fn mode_label(mode: &str) -> &'static str {
     MODES.iter().find(|(m, _)| *m == mode).map_or("Dry run", |(_, l)| l)
 }
@@ -140,6 +147,13 @@ pub fn disclosure_text(company: &str, s: &Settings) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_offered_models_are_local_or_named() {
+        assert_eq!(company(MODELS[0].0), Some("OpenAI"));
+        assert_eq!(company(MODELS[1].0), None, "Ollama runs here: no disclosure");
+        assert_eq!(company(MODELS[2].0), None);
+    }
 
     #[test]
     fn defaults_are_dry_run_with_codex_in_wsl() {
