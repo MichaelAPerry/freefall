@@ -12,10 +12,12 @@ name = "freefall-app"
 path = "src/main.rs"
 
 [dependencies]
-freefall-client-core.workspace = true
-freefall-windows = { path = "../windows" }
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+freefall-client-core.workspace = true
+freefall-windows = { path = "../windows" }
 
 # Same pin as clients/windows (one copy of the crate in Cargo.lock).
 [target.'cfg(windows)'.dependencies.windows]
