@@ -20,6 +20,18 @@
 
 Freefall is a voice and screen agent for macOS that works with any model: OpenAI, Anthropic, Google Gemini, OpenRouter or a model running on your own machine. It streams your screen and your voice, starts acting while you are still talking, and hands quick judgments to a fast decision model so the big model only plans.
 
+## Freefall for Windows (this fork)
+
+This fork ([MichaelAPerry/freefall](https://github.com/MichaelAPerry/freefall)) adds a native Windows app: a tray icon and a small bar above your windows. Type a request, or hold Ctrl+Alt+Space and say it, and Freefall works in the app you chose, with your ChatGPT plan through Codex or a local model in Ollama. Risky steps wait for Allow, and Esc twice stops everything. Freefall itself is [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall); the Windows app was built by Michael Perry with Claude Code.
+
+<p>
+  <a href="https://github.com/MichaelAPerry/freefall/releases/latest/download/Freefall.exe"><img src="https://img.shields.io/badge/Download-Freefall%20for%20Windows-0078D4?style=for-the-badge" alt="Download Freefall for Windows (Freefall.exe)"></a>
+</p>
+
+Download `Freefall.exe` and run it. It installs itself for your user (no administrator rights), adds a Start menu entry, and on first start sets up the Freefall brain inside WSL and opens a window to sign in to ChatGPT. It needs Windows 10 or 11 with WSL; if WSL is missing, run `wsl --install` in PowerShell first. The exe is not code-signed yet, so SmartScreen asks once (More info, Run anyway).
+
+It is a preview, tested on one PC. Details, settings and what has been tested: [clients/windows-app](clients/windows-app/README.md).
+
 ## Install
 
 macOS 14 or later. Linux and Windows builds are planned ([help wanted](https://github.com/walidboulanouar/freefall/issues/63)).

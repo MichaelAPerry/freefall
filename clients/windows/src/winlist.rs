@@ -174,7 +174,7 @@ pub fn find_target(
         .filter(|(_, w)| w.on_screen)
         .find(|(_, w)| image(w.owner.pid).is_some_and(|p| exe_matches(&p, name)))
         .map(|(_, w)| w.owner)
-        .ok_or_else(|| format!("no visible window of an app named {name:?}; start it first"))
+        .ok_or_else(|| format!("no window of {name:?} on screen; open it, or restore it if it is minimized"))
 }
 
 #[cfg(test)]

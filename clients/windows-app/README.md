@@ -6,10 +6,39 @@ brain. It is built on the same client as `freefall-windows`
 (`clients/windows`): the same capture, UI Automation, input and safety
 code, with a window around it.
 
+## Install
+
+Download `Freefall.exe` from the
+[latest release](https://github.com/MichaelAPerry/freefall/releases/latest) and
+run it. That is the whole install:
+
+1. It copies itself to `%LOCALAPPDATA%\Programs\Freefall`, adds Freefall
+   to the Start menu, and starts from there. No administrator rights.
+2. It asks once before anything goes to a cloud model (see Consent).
+3. On first start it sets up the brain in WSL, step by step in the bar: uv
+   (Astral's Python manager), Python 3.12, Freefall from this release's tag,
+   the Codex CLI from OpenAI's releases, and the Parakeet speech model. A
+   few minutes, once. The log is `~/ff-runs/app/setup.log` in WSL.
+4. If Codex is not signed in, a terminal opens with `codex login`: choose
+   Sign in with ChatGPT in the browser page.
+
+It needs WSL with a Linux distribution (Ubuntu); without it the bar says to
+run `wsl --install` and restart. The exe is not code-signed yet, so
+SmartScreen asks the first time (More info, Run anyway).
+
+To remove it: Quit from the tray menu, then delete
+`%LOCALAPPDATA%\Programs\Freefall`, the Start menu entry, `%APPDATA%\Freefall`
+and, in WSL, `~/.venvs/freefall-brain`.
+
+## Build
+
 ```
 cargo build --locked --release --manifest-path clients/Cargo.toml -p freefall-app
 target/release/freefall-app.exe
 ```
+
+A build named `freefall-app.exe` never installs itself; renamed to
+`Freefall.exe` it does, unless `FREEFALL_APP_NO_INSTALL` is set.
 
 ## What it does
 
@@ -44,7 +73,8 @@ target/release/freefall-app.exe
   to the brain, which turns it into text on this computer (`--stt`).
   Replies are spoken with the Windows voice.
 - **The brain.** If nothing listens on the brain's port, the app starts
-  `freefall serve` in WSL (the default) and stops it when you quit. With
+  `freefall serve` in WSL (the default) and stops it when you quit. If
+  the brain is not installed there yet, it installs it first (see Install). With
   `start_in_wsl: false` it expects a brain you started yourself.
 
 ## Settings
@@ -89,11 +119,16 @@ On Windows 11 Pro 26200 with the brain in WSL, against Notepad:
 | Switching the model | Model menu command | brain restarted with the new provider; old one exited |
 | Screen readers | native UI Automation (CUIAutomation) | Mode, Request, Talk, Stop, Hide named; Stop disabled when idle |
 | Local model | Qwen3-VL 8B instruct in Ollama, dry run on Notepad | answers in 0.7 s; plans repeat themselves (model quality) |
-| Unit tests | `cargo test -p freefall-app` | 10 pass |
+| A real Codex request | ChatGPT plan, Firefox shared | turned on GitHub Actions for this fork in 17 s |
+| Self-install | `Freefall.exe` run from Downloads | copied to `%LOCALAPPDATA%\Programs\Freefall`, Start menu entry, installed copy running |
+| First-run setup, fresh Linux | the setup script in a new Ubuntu 24.04 container | uv, Python 3.12, Freefall, Codex, Parakeet installed; exit 0 |
+| First-run setup, this PC | brain moved aside, app started | each step shown in the bar; brain started; Ready |
+| Scrolling | "scroll down a page" on a GitHub page in Firefox, background mode | page moved down one screen; mouse untouched |
+| Unit tests | `cargo test -p freefall-app` | 13 pass |
 
-Not yet tested here: the cloud-provider consent answered by a person,
-a real Codex request through the app, the microphone itself (WASAPI),
-spoken replies, drive mode with takeover through the app.
+Not yet tested here: the `codex login` window on a machine that is not
+signed in, a PC without WSL, the microphone itself (WASAPI), spoken
+replies, drive mode with takeover through the app.
 
 Background key presses reach Windows 11 Notepad (its `RichEditD2DPT` editor) since
 `winlist::edit_child`: tested with an allowed `press return`.
