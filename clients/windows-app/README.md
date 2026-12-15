@@ -19,7 +19,9 @@ target/release/freefall-app.exe
   sees it. Ctrl+Alt+F brings it back; clicking the tray icon shows or hides it.
 - **The tray menu.** Show the bar; Mode; Model (your ChatGPT plan
   through Codex, Qwen3-VL 8B on this computer through Ollama, or the
-  scripted demo; switching restarts the brain the app started); What Freefall sees (the whole
+  scripted demo; switching restarts the brain the app started). The local
+  model is the instruct build: the thinking build answers only in its
+  hidden reasoning through Ollama's OpenAI API. What Freefall sees (the whole
   screen, or only one running app); Allow drive mode; Start or Stop
   sharing; Quit.
 - **Consent.** Before anything is sent to a model provider in the cloud,
@@ -86,6 +88,7 @@ On Windows 11 Pro 26200 with the brain in WSL, against Notepad:
 | Action ring | demo model, dry run, screenshots | ring at the planned point, gone after 1 s |
 | Switching the model | Model menu command | brain restarted with the new provider; old one exited |
 | Screen readers | native UI Automation (CUIAutomation) | Mode, Request, Talk, Stop, Hide named; Stop disabled when idle |
+| Local model | Qwen3-VL 8B instruct in Ollama, dry run on Notepad | answers in 0.7 s; plans repeat themselves (model quality) |
 | Unit tests | `cargo test -p freefall-app` | 10 pass |
 
 Not yet tested here: the cloud-provider consent answered by a person,

@@ -118,7 +118,7 @@ pub fn company(provider: &str) -> Option<&'static str> {
 /// The planners the tray offers. Others can be set in app.json.
 pub const MODELS: [(&str, &str); 3] = [
     ("chatgpt:", "ChatGPT plan (Codex in WSL)"),
-    ("ollama:qwen3-vl:8b", "On this computer: Qwen3-VL 8B (Ollama)"),
+    ("ollama:qwen3-vl:8b-instruct", "On this computer: Qwen3-VL 8B (Ollama)"),
     ("fake:demo", "Demo (scripted, plans only)"),
 ];
 
