@@ -783,6 +783,39 @@ fn ask_keeps_confirmations_pending_until_answered_and_esc_twice_denies_them() {
 }
 
 #[test]
+fn the_action_observer_sees_each_input_line_and_its_point_before_it_runs() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let (mut c, mut brain, _h) = session(Mode::DryRun, false);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let log = seen.clone();
+    c.set_action_observer(Box::new(move |line, point| {
+        log.borrow_mut().push((line.to_string(), point))
+    }));
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    command(
+        &mut brain,
+        &mut c,
+        json!([
+            {"cmd_id": "c1", "line": "click 640 360", "frame_seq": 1, "mode": "dry-run"},
+            {"cmd_id": "c2", "line": "type \"hi\"", "frame_seq": 1, "mode": "dry-run"},
+            {"cmd_id": "c3", "line": "say \"no input\"", "frame_seq": 1, "mode": "dry-run"},
+            {"cmd_id": "c4", "line": "click 640 360", "frame_seq": 99, "mode": "dry-run"},
+        ]),
+    );
+    assert_eq!(
+        *seen.borrow(),
+        [
+            ("click 640 360".to_string(), Some((640.5, 360.5))),
+            ("type \"hi\"".to_string(), None),
+        ],
+        "say posts nothing; an unmapped frame is refused before acting"
+    );
+}
+
+#[test]
 fn push_to_talk_sends_audio_frames_then_one_end() {
     let (mut c, mut brain, _h) = session(Mode::DryRun, false);
     c.send_audio(&[0u8; 960]).unwrap();

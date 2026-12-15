@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::backend::{AxAction, Backends, Speech};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
-use crate::plan::{self, Mapping};
+use crate::plan::{self, Mapping, PlannedEvent};
 use crate::privacy::{self, CaptureScope, FrameGuard, TargetBinding};
 use crate::protocol::*;
 use crate::safety::{self, ConfirmPolicy, Decision, InputArbiter, UserEvent};
@@ -46,6 +46,11 @@ impl ClientConfig {
     }
 }
 
+/// Told about each raw input line just before it is posted (or, in dry
+/// run, planned): the line and where the pointer goes, in global points.
+/// For on-screen feedback; it must not block.
+pub type ActionObserver = Box<dyn FnMut(&str, Option<(f64, f64)>)>;
+
 /// Drains the user's input since the last call (the OS monitor).
 pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
 
@@ -72,6 +77,7 @@ pub struct Client<T: Transport> {
     /// brain messages and before every command, so takeover and Esc twice
     /// fire while a batch runs.
     monitor: Option<UserMonitor>,
+    observer: Option<ActionObserver>,
     /// `confirm.request`s waiting for the user (`ConfirmPolicy::Ask`).
     pending_confirms: Vec<ConfirmRequest>,
     audio_seq: u32,
@@ -107,6 +113,7 @@ impl<T: Transport> Client<T> {
             stopped: false,
             monitor: None,
             pending_confirms: Vec::new(),
+            observer: None,
             audio_seq: 0,
             speech: None,
             speech_pending: false,
@@ -492,6 +499,13 @@ impl<T: Transport> Client<T> {
             .map(|(_, m)| *m)
             .ok_or("no_frame_mapping")?;
         let events = plan::plan(&line, &mapping)?;
+        if let Some(observe) = &mut self.observer {
+            let point = events.iter().find_map(|e| match e {
+                PlannedEvent::MouseMove { x, y } => Some((*x, *y)),
+                _ => None,
+            });
+            observe(&c.line, point);
+        }
         if self.cfg.mode == Mode::DryRun {
             let planned: Vec<String> = events.iter().map(ToString::to_string).collect();
             return Ok(json!({ "via": "dry-run", "planned": planned }));
@@ -539,6 +553,11 @@ impl<T: Transport> Client<T> {
     /// every command.
     pub fn set_user_monitor(&mut self, monitor: UserMonitor) {
         self.monitor = Some(monitor);
+    }
+
+    /// See [`ActionObserver`].
+    pub fn set_action_observer(&mut self, observer: ActionObserver) {
+        self.observer = Some(observer);
     }
 
     /// The oldest confirmation waiting for the user (`ConfirmPolicy::Ask`).
