@@ -688,7 +688,7 @@ fn running_apps() -> Vec<String> {
                 .file_stem()
                 .map(|s| s.to_string_lossy().to_lowercase())
         })
-        .filter(|n| n != "freefall-app" && n != "applicationframehost")
+        .filter(|n| !n.starts_with("freefall") && n != "applicationframehost")
         .collect();
     names.sort();
     names.dedup();
