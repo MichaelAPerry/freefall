@@ -263,6 +263,13 @@ impl Engine {
             }
         }
         if self.brain.is_none() || !brain::listening(s.brain.port) {
+            if s.brain.start_in_wsl && !brain::listening(s.brain.port) {
+                if let Err(e) = first_run(&s.brain, &*notify) {
+                    notify(FromEngine::Status(e));
+                    self.retry_at = Instant::now() + Duration::from_secs(60);
+                    return;
+                }
+            }
             notify(FromEngine::Status("Starting the brain…".into()));
             match brain::ensure(&s.brain, Duration::from_secs(60)) {
                 Ok(b) => {
@@ -473,4 +480,37 @@ impl Engine {
 /// are answered).
 fn cfg_ask(c: &mut Client<WsTransport>) {
     c.cfg.confirm = ConfirmPolicy::Ask;
+}
+
+/// First run in WSL: install the brain if it is missing, and sign Codex in for the
+/// ChatGPT provider. Quick checks when everything is already there.
+fn first_run(b: &crate::settings::Brain, notify: &dyn Fn(FromEngine)) -> Result<(), String> {
+    use crate::setup;
+    let missing = !setup::brain_installed(&b.wsl_freefall);
+    if missing {
+        if !setup::wsl_ready() {
+            return Err("Freefall needs WSL with Ubuntu. In PowerShell run: wsl --install, restart Windows, then open Freefall again.".into());
+        }
+        if b.wsl_freefall != setup::DEFAULT_FREEFALL {
+            return Err(format!(
+                "No brain at {} in WSL (wsl_freefall in app.json).",
+                b.wsl_freefall
+            ));
+        }
+        notify(FromEngine::Status(
+            "Setting up Freefall in WSL (first run, a few minutes)…".into(),
+        ));
+        let stt = setup::safe_model(&b.stt);
+        setup::install_brain(stt, &|step| notify(FromEngine::Status(format!("Setup: {step}…"))))?;
+    }
+    if b.provider.starts_with("chatgpt") && !setup::signed_in() {
+        notify(FromEngine::Status(
+            "Sign in to ChatGPT in the window that opened.".into(),
+        ));
+        setup::sign_in()?;
+        if !setup::signed_in() {
+            return Err("Codex is not signed in with ChatGPT. Choose Model in the tray menu to try again, or pick a local model.".into());
+        }
+    }
+    Ok(())
 }

@@ -177,6 +177,11 @@ fn tell(owner: HWND, text: &str) {
     }
 }
 
+/// A message box with no owner, for errors before the bar exists.
+pub fn error_box(text: &str) {
+    tell(HWND::default(), text);
+}
+
 pub fn run() {
     // One Freefall at a time: a second start shows the running bar.
     // SAFETY: plain Win32 calls with valid arguments.

@@ -11,11 +11,17 @@ mod engine;
 mod icon;
 mod mark;
 mod settings;
+mod setup;
 #[cfg(windows)]
 mod ui;
 
 #[cfg(windows)]
 fn main() {
+    match setup::self_install() {
+        Ok(true) => return, // the installed copy is starting
+        Ok(false) => {}
+        Err(e) => ui::error_box(&format!("Freefall could not install itself: {e}")),
+    }
     ui::run();
 }
 

@@ -39,9 +39,10 @@ pub fn listening(port: u16) -> bool {
 pub fn wsl_script(b: &Brain) -> String {
     let arg = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
     format!(
-        "mkdir -p ~/ff-runs/app; {freefall} serve --host 127.0.0.1 --port {port} --provider {provider} --stt {stt} \
+        "{path}; mkdir -p ~/ff-runs/app; {freefall} serve --host 127.0.0.1 --port {port} --provider {provider} --stt {stt} \
          --decider local --runs-dir ~/ff-runs/app >> ~/ff-runs/app/brain.log 2>&1 & P=$!; cat > /dev/null; kill $P",
         // ~ must expand, so the command itself is not quoted; it comes from the user's own settings file.
+        path = crate::setup::WSL_PATH,
         freefall = b.wsl_freefall,
         port = b.port,
         provider = arg(&b.provider),
