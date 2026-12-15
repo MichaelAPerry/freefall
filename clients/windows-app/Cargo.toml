@@ -1,0 +1,37 @@
+[package]
+name = "freefall-app"
+description = "Freefall for Windows: tray icon, companion bar, consent, confirmations and push to talk around the Windows client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "freefall-app"
+path = "src/main.rs"
+
+[dependencies]
+freefall-client-core.workspace = true
+freefall-windows = { path = "../windows" }
+serde.workspace = true
+serde_json.workspace = true
+
+# Same pin as clients/windows (one copy of the crate in Cargo.lock).
+[target.'cfg(windows)'.dependencies.windows]
+version = "=0.62.2"
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
